@@ -1448,6 +1448,14 @@ html[data-theme="light"] .pulse-filter:focus-visible{outline-color:#315e13}
 
 .poll-share-link{width:44px;min-height:44px;padding:0}
 .poll-share-link svg{width:16px;height:16px;fill:currentColor}
+.feed-results-bar{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.feed-results-bar p{color:var(--muted);font:500 12px var(--body);margin:12px 0}
+.feed-results-bar button{min-height:44px;background:transparent;border:0;color:var(--paper);font:600 12px var(--body);text-decoration:underline;cursor:pointer}
+.feed-results-bar [hidden]{display:none}
+.feed-results-bar button:focus-visible{outline:2px solid var(--lime);outline-offset:2px}
+.find-unvoted{min-height:44px;padding:0 15px;border:1px solid var(--lime);border-radius:999px;background:transparent;color:var(--paper);font:600 12px var(--body);cursor:pointer}
+.find-unvoted:hover,.find-unvoted[aria-pressed="true"]{background:var(--lime);color:#14160f}
+.find-unvoted:focus-visible{outline:2px solid var(--lime);outline-offset:3px}
 .list-more{justify-self:start;margin-top:12px}
 .list-more[hidden]{display:none}
 html[data-theme="light"] .profile-activity-list>.list-more{color:#f4f3ec}

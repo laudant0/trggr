@@ -46,7 +46,9 @@ The initial migration publishes eight sample questions into the shared database 
 
 The seeded topic list spans arts, automotive, books, business, creators, culture, education, entertainment, environment, fashion, finance, food, gaming, health, lifestyle, music, news, politics, relationships, science, sports, technology, travel, world, and Other. The Topics page reads categories from the database, while Explore shows the shared poll feed. To expand the list, add a row to `public.poll_categories` in the Supabase SQL Editor; the site will include it automatically.
 
-Window's Your Pulse shortcuts open the Lobby with filters for polls closing within 24 hours, your votes, or your pinned polls. These filters can be combined with a topic or search and cleared in the Lobby. Pins require a signed-in account; local-mode votes remain in that browser.
+Window's Your Pulse shortcuts open the Lobby with filters for polls closing within 24 hours, open polls you haven't voted on, your votes, or your pinned polls. The Lobby also has a quick button for finding your next vote. These filters can be combined with a topic or search and cleared in the Lobby. Pins require a signed-in account; local-mode votes remain in that browser.
+
+Lobby search finds words in poll questions, answer choices, topics and creator names. The result count and Clear filters button help you return to the full feed.
 
 On the website, the Explore and Topics labels are intentionally distinct from their legacy HTML filenames: `explore.html` is the live poll feed, and `topics.html` is the topic directory.
 

@@ -4,6 +4,7 @@ import { getBackend, isBackendConfigured } from "./backend.js";
 import { startRoomFlow } from "./rooms.js?v=4";
 import { matchesPulse } from "./pulse-filters.mjs";
 import { shareIcon } from "./share-icons.js";
+import { matchesPollSearch } from "./poll-search.mjs";
 
 (() => {
   const storageKey = "trggr-polls-v1";
@@ -40,11 +41,11 @@ let hostablePolls = new Set();
   let takes = new Map();
   let loading = false;
   let category = new URLSearchParams(window.location.search).get("category") || "All";
-  const sharedPollId = new URLSearchParams(window.location.search).get("poll");
+  let sharedPollId = new URLSearchParams(window.location.search).get("poll");
   const requestedPulse = new URLSearchParams(window.location.search).get("pulse");
   let query = "";
   let sortMode = "newest";
-  let pulseFilter = ["closing", "voted", "pinned"].includes(requestedPulse) ? requestedPulse : "all";
+  let pulseFilter = ["closing", "voted", "unvoted", "pinned"].includes(requestedPulse) ? requestedPulse : "all";
   let backend;
   const selectedFilter = document.querySelector(`[data-category="${CSS.escape(category)}"]`);
   if (selectedFilter) {
@@ -295,6 +296,7 @@ let hostablePolls = new Set();
           });
           render();
           document.getElementById(`poll-${targetPoll.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+          sharedPollId = null;
         }
       }
       if (pinError) setStatus("Pinned polls couldn't load. Try refreshing the page.", "error");
@@ -569,13 +571,14 @@ let hostablePolls = new Set();
     const matching = polls.filter((poll) => {
       const matchesCategory = category === "All" || category === "For You"
         || (category === "Following" ? Boolean(poll.creatorId && followingIds.has(poll.creatorId)) : poll.category.toLowerCase() === category.toLowerCase());
-      const matchesQuery = `${poll.question} ${poll.category} ${poll.creator || ""}`.toLowerCase().includes(query);
+      const matchesQuery = matchesPollSearch(poll, query);
       return matchesCategory && matchesQuery;
     });
     const visible = matching.filter((poll) => matchesPulse(poll, pulseFilter, voted, pins, now));
-    const activeLabels = { closing: "Closing in 24 hours", voted: "Your votes", pinned: "Pinned polls" };
+    const activeLabels = { closing: "Closing in 24 hours", voted: "Your votes", unvoted: "Ready for your vote", pinned: "Pinned polls" };
     document.querySelector("#pulse-active").hidden = pulseFilter === "all";
     document.querySelector("#pulse-active-label").textContent = activeLabels[pulseFilter] || "";
+    document.querySelector("#find-unvoted").setAttribute("aria-pressed", String(pulseFilter === "unvoted"));
     if (category === "For You") {
       const affinity = new Map();
       polls.forEach((poll) => {
@@ -615,6 +618,11 @@ let hostablePolls = new Set();
     renderFeatured(featured);
     const rest = visible.filter((poll) => !featuredIds.has(poll.id));
     grid.replaceChildren(...rest.slice(0, shownCount).map(renderPoll));
+    const filtered = Boolean(query) || !["All", "For You"].includes(category) || pulseFilter !== "all" || sortMode !== "newest";
+    const resultCount = document.querySelector("#feed-results");
+    resultCount.hidden = !filtered;
+    resultCount.textContent = `${visible.length.toLocaleString()} ${visible.length === 1 ? "conversation" : "conversations"} found`;
+    document.querySelector("#clear-feed-filters").hidden = !filtered;
     const seeMore = document.querySelector("#see-more");
     if (seeMore) seeMore.hidden = rest.length <= shownCount;
     const emptyNote = document.querySelector("#empty-state span");
@@ -622,6 +630,7 @@ let hostablePolls = new Set();
       const emptyMessages = {
         closing: "No polls closing in the next 24 hours here.",
         voted: backend && !userId ? "Sign in to find your votes here." : "You haven't voted on any polls here yet.",
+        unvoted: "No open polls left to vote on here.",
         pinned: pinError ? "Pinned polls couldn't load. Try refreshing the page." : userId ? "No pinned polls here yet. Tap PIN on a poll to save it." : backend ? "Sign in and pin a poll to find it here." : "Pinned polls are available when connected to your account."
       };
       emptyNote.textContent = emptyMessages[pulseFilter] || (category === "Following" ? "Nothing from people you follow yet." : "Nothing on that frequency.");
@@ -638,11 +647,39 @@ let hostablePolls = new Set();
     render();
   });
 
+  document.querySelector("#clear-feed-filters").addEventListener("click", () => {
+    category = "All";
+    query = "";
+    sortMode = "newest";
+    pulseFilter = "all";
+    sharedPollId = null;
+    shownCount = PAGE_SIZE;
+    document.querySelector("#poll-search").value = "";
+    document.querySelector("#poll-sort").value = "newest";
+    document.querySelectorAll(".filter-chip").forEach((chip) => chip.classList.toggle("active", chip.dataset.category === "All"));
+    const url = new URL(window.location.href);
+    ["category", "pulse", "poll"].forEach((key) => url.searchParams.delete(key));
+    window.history.replaceState(window.history.state, "", url);
+    render();
+  });
+
   document.querySelector("#pulse-clear").addEventListener("click", () => {
     pulseFilter = "all";
     shownCount = PAGE_SIZE;
     const url = new URL(window.location.href);
     url.searchParams.delete("pulse");
+    window.history.replaceState(window.history.state, "", url);
+    render();
+  });
+
+  document.querySelector("#find-unvoted").addEventListener("click", () => {
+    pulseFilter = pulseFilter === "unvoted" ? "all" : "unvoted";
+    sharedPollId = null;
+    shownCount = PAGE_SIZE;
+    const url = new URL(window.location.href);
+    if (pulseFilter === "all") url.searchParams.delete("pulse");
+    else url.searchParams.set("pulse", pulseFilter);
+    url.searchParams.delete("poll");
     window.history.replaceState(window.history.state, "", url);
     render();
   });
