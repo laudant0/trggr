@@ -27,11 +27,20 @@ test("pinned and all views select the appropriate polls", () => {
   assert.equal(matchesPulse({ id: "other" }, "all", {}, pins, now), true);
 });
 
+test("ready to vote includes only open polls without a recorded vote", () => {
+  const ready = (poll, votes = {}) => matchesPulse(poll, "unvoted", votes, pins, now);
+  assert.equal(ready({ id: "p", closesAt: now + 1 }), true);
+  assert.equal(ready({ id: "p" }), true);
+  assert.equal(ready({ id: "p", closesAt: now }), false);
+  assert.equal(ready({ id: "p", votedPosition: 0 }), false);
+  assert.equal(ready({ id: "p" }, { p: 0 }), false);
+});
+
 test("Window counts match the feed filters for shared poll rows", () => {
   const rows = [
     { id: "pinned", my_option_position: 0, closes_at: new Date(now + 1000).toISOString() },
     { id: "other", my_option_position: null, closes_at: new Date(now - 1000).toISOString() },
     { id: "untimed" }
   ];
-  assert.deepEqual(pulseCounts(rows, pins, now), { all: 3, closing: 1, voted: 1, pinned: 1 });
+  assert.deepEqual(pulseCounts(rows, pins, now), { all: 3, closing: 1, voted: 1, unvoted: 1, pinned: 1 });
 });

@@ -61,7 +61,7 @@ async function loadPulse() {
     if (pollsResult.error) throw pollsResult.error;
     const pins = new Set((pinsResult.data || []).map((pin) => pin.poll_id));
     const counts = pulseCounts(pollsResult.data || [], pins, Date.now());
-    ["all", "closing", "voted"].forEach((filter) => {
+    ["all", "closing", "voted", "unvoted"].forEach((filter) => {
       document.querySelector(`#pulse-count-${filter}`).textContent = counts[filter].toLocaleString();
     });
     if (pinsResult.error) {
