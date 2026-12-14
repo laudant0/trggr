@@ -1458,6 +1458,37 @@ html[data-theme="light"] .pulse-filter:focus-visible{outline-color:#315e13}
 .find-unvoted:focus-visible{outline:2px solid var(--lime);outline-offset:3px}
 .list-more{justify-self:start;margin-top:12px}
 .list-more[hidden]{display:none}
+
+/* Discovery and personal spaces */
+.home-page .feed-heading{display:flex;align-items:end;justify-content:space-between;gap:20px}
+.home-page .feed-heading h2{margin:8px 0 0;font:600 clamp(28px,3.8vw,42px)/1.08 var(--display);letter-spacing:-.055em}
+.home-page .feed-heading h2 span{color:var(--lime)}
+.home-page .feed-heading p{max-width:290px;margin:0;color:var(--muted);font-size:13px;line-height:1.55}
+.home-page .feed-toolbar{display:flex;flex-flow:row wrap;justify-content:flex-start;align-items:center;gap:10px;margin-top:20px;padding:14px;border:1px solid var(--line);border-radius:20px;background:rgba(255,255,255,.025)}
+.home-page .filter-list{flex:1 0 100%;min-width:0;padding-bottom:10px;border-bottom:1px solid var(--line)}
+.home-page .find-unvoted{flex:0 0 auto;white-space:nowrap}
+.home-page .pulse-active{flex:1 1 100%;margin:0}
+.home-page .sort-select{flex:0 0 auto}
+.home-page .search-box{flex:1 1 200px;min-width:0;max-width:none;min-height:44px}
+.home-page .search-box input{font-size:13px}
+.home-page .search-box:focus-within{border-color:var(--lime);box-shadow:0 0 0 3px rgba(200,241,105,.12)}
+.home-page .poll-card,.profile-page .profile-panel{border-color:var(--line)}
+.home-page .poll-card{box-shadow:0 12px 30px rgba(0,0,0,.16)}
+.home-page .poll-question{letter-spacing:-.035em}
+.home-page .poll-option{min-height:46px}
+.profile-page .profile-panel{border-radius:20px}
+html[data-theme="light"] .home-page .feed-toolbar{background:rgba(255,255,255,.7)}
+html[data-theme="light"] .home-page .poll-card{box-shadow:0 10px 28px rgba(22,24,18,.07)}
+@media(max-width:760px){
+  .home-page .feed-heading{align-items:start;flex-direction:column;gap:8px}
+  .home-page .feed-heading p{max-width:100%}
+  .home-page .feed-toolbar{gap:10px;padding:12px}
+  .home-page .find-unvoted{flex:1 1 auto}
+  .home-page .search-box{flex-basis:100%;order:1}
+  .home-page .filter-list{order:0}
+  .home-page .find-unvoted,.home-page .sort-select{order:2}
+  .home-page .pulse-active{order:3;flex-wrap:wrap}
+}
 html[data-theme="light"] .profile-activity-list>.list-more{color:#f4f3ec}
 .poll-share-link svg[fill="none"]{fill:none}
 .poll-share-link:focus-visible,.poll-share-native:focus-visible,.room-person-action:focus-visible{outline:2px solid var(--lime);outline-offset:3px}
