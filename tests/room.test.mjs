@@ -30,7 +30,7 @@ class Element {
   click() { return this.listeners.click?.(); }
 }
 
-async function setup({ live = false, guest = false, endError = false, getUserMedia, RTCPeerConnection, MediaStream, scheduleTimeout = () => {} } = {}) {
+async function setup({ live = false, guest = false, endError = false, getUserMedia, RTCPeerConnection, MediaStream, scheduleTimeout = () => {}, fetchImpl } = {}) {
   const stage = new Element("main");
   const actions = [];
   const listeners = {};
@@ -44,7 +44,7 @@ async function setup({ live = false, guest = false, endError = false, getUserMed
     presenceState: () => state
   };
   const backend = {
-    auth: { getSession: async () => ({ data: { session: { user: { id: me, user_metadata: { name: "Me" } } } } }) },
+    auth: { getSession: async () => ({ data: { session: { access_token: "access-token", user: { id: me, user_metadata: { name: "Me" } } } } }) },
     rpc: async (name) => {
       actions.push(name);
       if (name === "get_rooms") return { data: [{ id: "room", host_id: "a", status: live ? "live" : "scheduled", starts_at: "2099-01-01", title: "Test", host_name: "Host", poll_question: "Test", poll_id: "poll" }] };
@@ -65,6 +65,7 @@ async function setup({ live = false, guest = false, endError = false, getUserMed
   };
   runInNewContext(source, {
     window, document, navigator: { mediaDevices: { getUserMedia } },
+    fetch: fetchImpl || (async () => ({ ok: true, json: async () => ({ iceServers: [{ urls: "turn:relay.example", username: "temporary", credential: "secret" }] }) })),
     getBackend: async () => backend, isBackendConfigured: () => true, initials: () => "M",
     URLSearchParams, Date, Set, Map, Uint8Array, RTCPeerConnection, MediaStream,
     console: { error() {}, warn() {} },
@@ -83,7 +84,7 @@ test("host can end a scheduled room without joining it", async () => {
 
 test("failed room end stays in the room and does not announce an end", async () => {
   const app = await setup({ live: true, endError: true });
-  app.stage.find("Join the room 🎙").click();
+  await app.stage.find("Join the room 🎙").click();
   await app.channel.subscribed("SUBSCRIBED");
   const end = app.stage.find("End room");
   await end.click();
@@ -95,10 +96,63 @@ test("failed room end stays in the room and does not announce an end", async () 
 
 test("enable audio explains when no speaker audio is available yet", async () => {
   const app = await setup({ live: true });
-  app.stage.find("Join the room 🎙").click();
+  await app.stage.find("Join the room 🎙").click();
   await app.channel.subscribed("SUBSCRIBED");
   await app.stage.find("Enable audio").click();
   assert.ok(app.stage.find("Waiting for a speaker's audio. Tap Enable audio again if you can't hear them."));
+});
+
+test("room peers receive authenticated relay ICE servers", async () => {
+  const peerConfigs = [];
+  let relayRequest;
+  class Peer {
+    constructor(config) {
+      peerConfigs.push(config);
+      this.connectionState = "new";
+      this.localDescription = { toJSON: () => ({ type: "offer" }) };
+    }
+    addTransceiver() { return { sender: { replaceTrack: async () => {} } }; }
+    async createOffer() { return {}; }
+    async setLocalDescription() {}
+    close() {}
+  }
+  const app = await setup({
+    live: true,
+    RTCPeerConnection: Peer,
+    fetchImpl: async (url, options) => {
+      relayRequest = { url, options };
+      return {
+        ok: true,
+        json: async () => ({ iceServers: [{ urls: "turn:relay.example", username: "temporary", credential: "secret" }] })
+      };
+    }
+  });
+  await app.stage.find("Join the room 🎙").click();
+  assert.equal(relayRequest.url, "/.netlify/functions/turn");
+  assert.equal(relayRequest.options.headers.Authorization, "Bearer access-token");
+  await app.channel.subscribed("SUBSCRIBED");
+  app.setState({ a: [{ name: "Me" }], z: [{ name: "Guest" }] });
+  app.listeners["presence:sync"]();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(peerConfigs[0].iceServers.some((server) => server.urls === "turn:relay.example"));
+});
+
+test("room connection failures offer a working reconnect action", async () => {
+  let relayRequests = 0;
+  const app = await setup({
+    live: true,
+    fetchImpl: async () => {
+      relayRequests++;
+      return { ok: true, json: async () => ({ iceServers: [{ urls: "turn:relay.example" }] }) };
+    }
+  });
+  await app.stage.find("Join the room 🎙").click();
+  await app.channel.subscribed("CHANNEL_ERROR");
+  const retry = app.stage.find("Reconnect voice");
+  assert.equal(retry.hidden, false);
+  await retry.click();
+  assert.equal(relayRequests, 2);
+  assert.ok(app.stage.find("Preparing your voice connection…"));
 });
 
 for (const [arriving, expected] of [
@@ -122,7 +176,7 @@ for (const [arriving, expected] of [
       }
     }
     const app = await setup({ live: true, RTCPeerConnection: Peer, scheduleTimeout: (callback) => callback() });
-    app.stage.find("Join the room 🎙").click();
+    await app.stage.find("Join the room 🎙").click();
     await app.channel.subscribed("SUBSCRIBED");
     app.setState({ a: [{ name: "Me" }], z: [{ name: "Guest" }] });
     app.listeners["presence:sync"]();
@@ -136,7 +190,7 @@ test("a microphone granted after demotion is stopped, not published", async () =
   let stopped = false;
   const track = { stop() { stopped = true; } };
   const app = await setup({ live: true, guest: true, getUserMedia: () => new Promise((resolve) => { grant = resolve; }) });
-  app.stage.find("Join the room 🎙").click();
+  await app.stage.find("Join the room 🎙").click();
   await app.channel.subscribed("SUBSCRIBED");
   const host = { name: "Host", speakers: ["z"] };
   app.setState({ a: [host], z: [{ name: "Me" }] });
@@ -170,7 +224,7 @@ test("the answering speaker attaches their microphone to the offered audio chann
     MediaStream: class { constructor() {} },
     getUserMedia: async () => ({ getAudioTracks: () => [track] })
   });
-  app.stage.find("Join the room 🎙").click();
+  await app.stage.find("Join the room 🎙").click();
   await app.channel.subscribed("SUBSCRIBED");
   app.setState({ a: [{ name: "Host", speakers: ["z"] }], z: [{ name: "Me" }] });
   app.listeners["presence:sync"]();
@@ -194,7 +248,7 @@ test("an incoming voice offer survives presence arriving out of order", async ()
     close() { closed = true; }
   }
   const app = await setup({ live: true, guest: true, RTCPeerConnection: Peer });
-  app.stage.find("Join the room 🎙").click();
+  await app.stage.find("Join the room 🎙").click();
   await app.channel.subscribed("SUBSCRIBED");
   await app.listeners["broadcast:sig"]({ payload: { from: "a", to: "z", kind: "offer", data: {} } });
   app.setState({ z: [{ name: "Me" }] });
