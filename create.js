@@ -118,7 +118,7 @@ async function saveDraft() {
 async function restoreDraft() {
   try {
     const draft = JSON.parse(localStorage.getItem("trggr-poll-draft-v1") || "null");
-    if (!draft) return;
+    if (!draft) return false;
     questionInput.value = draft.question || "";
     const requestedOptions = Math.max(2, Math.min(4, draft.options?.length || 2));
     while (choiceInputs.querySelectorAll(".choice-field").length < requestedOptions) addChoice();
@@ -145,8 +145,10 @@ async function restoreDraft() {
       if (!categorySelect.value) categorySelect.selectedIndex = 0;
     }
     questionCount.textContent = `${questionInput.value.length} / 110`;
+    return true;
   } catch (error) {
     console.warn("Could not restore the saved poll draft.", error);
+    return false;
   }
 }
 
@@ -293,9 +295,8 @@ async function initialize() {
         document.createTextNode("Sign in is required to publish to the shared feed. "),
         Object.assign(document.createElement("a"), { href: "login.html?next=create.html", textContent: "Sign in ↗" })
       );
-    } else {
-      restoreDraft();
     }
+    if (await restoreDraft()) note.textContent = "Your saved draft was restored.";
     backend.auth.onAuthStateChange((_event, session) => {
       userId = session?.user.id || null;
       if (userId) restoreDraft();

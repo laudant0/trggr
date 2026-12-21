@@ -37,6 +37,19 @@ function roomCard(room, onEnd) {
   return card;
 }
 
+function showLoadError() {
+  const retry = node("button", "button button-dark button-small", "Try again");
+  retry.type = "button";
+  retry.addEventListener("click", () => loadGrid().catch((error) => {
+    console.error("Could not load rooms.", error);
+    showLoadError();
+  }));
+  grid.replaceChildren(
+    node("p", "profile-empty", "Rooms couldn't connect just now. Check your connection and try again."),
+    retry
+  );
+}
+
 function askRoomDetails(suggested) {
   return new Promise((resolve) => {
     const dialog = document.createElement("dialog");
@@ -95,6 +108,7 @@ export async function startRoomFlow(backend, pollId, pollQuestion) {
 }
 async function loadGrid() {
   if (!grid) return;
+  grid.replaceChildren(node("p", "profile-empty", "Loading rooms…"));
   if (!isBackendConfigured()) {
     grid.replaceChildren(node("p", "profile-empty", "Rooms appear here when the shared project is connected."));
     return;
@@ -102,13 +116,18 @@ async function loadGrid() {
   const backend = await getBackend();
   const { data: session } = await backend.auth.getSession();
   if (!session?.session) {
-    grid.replaceChildren(node("p", "profile-empty", "Sign in to see and join live rooms."));
+    const signIn = node("a", "text-link", "Sign in to see rooms ↗");
+    signIn.href = "login.html?next=community.html%23rooms";
+    grid.replaceChildren(node("p", "profile-empty", "Sign in to see and join live rooms."), signIn);
     return;
   }
   const { data, error } = await backend.rpc("get_rooms");
   if (error) {
-    grid.replaceChildren(node("p", "profile-empty", "Rooms are warming up. Check back soon."));
+    showLoadError();
     return;
+  }
+  if (!Array.isArray(data)) {
+    throw new Error("The room list response was invalid.");
   }
   if (!data.length) {
     grid.replaceChildren(node("p", "profile-empty", "No rooms open right now. Authors can start one from their own poll."));
@@ -129,4 +148,7 @@ async function loadGrid() {
   renderExpandableList(grid, data, (room) => roomCard(room, onEnd), 6);
 }
 
-loadGrid().catch((error) => console.error("Could not load rooms.", error));
+loadGrid().catch((error) => {
+  console.error("Could not load rooms.", error);
+  showLoadError();
+});

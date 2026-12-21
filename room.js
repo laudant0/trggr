@@ -3,7 +3,7 @@ import { initials } from "./avatar.js";
 
 const stage = document.querySelector("#room-stage");
 const roomId = new URLSearchParams(window.location.search).get("id");
-const ICE = { iceServers: [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }] };
+const STUN_SERVERS = [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }];
 
 function node(tag, className, text) {
   const element = document.createElement(tag);
@@ -54,6 +54,7 @@ async function init() {
   const meta = me.user_metadata || {};
   const myName = meta.full_name || meta.name || "Member";
   const isHost = room.host_id === me.id;
+  let iceServers = STUN_SERVERS;
   let channel = null;
   let localTrack = null;
   let micOn = false;
@@ -66,6 +67,7 @@ async function init() {
   const pendingIce = new Map();
   const levels = new Map();
   const speaking = new Set();
+  let cleanupRegistered = false;
   let audioCtx = null;
   let meter = null;
   let people = new Map();
@@ -132,12 +134,12 @@ async function init() {
       .then((result) => {
         if (result !== "ok") {
           console.warn("Room voice signal failed:", result);
-          setRoomStatus("Voice connection interrupted. Try leaving and joining again.");
+          setRoomStatus("Voice connection interrupted. Reconnect or try switching networks.", true);
         }
       })
       .catch((error) => {
         console.warn("Room voice signal failed.", error);
-        setRoomStatus("Voice connection interrupted. Try leaving and joining again.");
+        setRoomStatus("Voice connection interrupted. Reconnect or try switching networks.", true);
       });
   }
 
@@ -189,12 +191,12 @@ async function init() {
 
   function reportVoiceError(error) {
     console.warn("Could not connect room voice.", error);
-    setRoomStatus("Voice couldn't connect. Try leaving and joining again, or switch networks.");
+    setRoomStatus("Voice couldn't connect. Reconnect or try switching networks.", true);
   }
 
   function makePeer(id, offerer) {
     closePeer(id);
-    const pc = new RTCPeerConnection(ICE);
+    const pc = new RTCPeerConnection({ iceServers });
     const sender = offerer ? pc.addTransceiver("audio", { direction: "sendrecv" }).sender : null;
     const audio = document.createElement("audio");
     audio.autoplay = true;
@@ -214,7 +216,7 @@ async function init() {
       const attempts = (reconnectAttempts.get(id) || 0) + 1;
       reconnectAttempts.set(id, attempts);
       if (attempts > 2) {
-        setRoomStatus("Voice couldn't connect to someone. Try leaving and joining again, or switch networks.");
+        setRoomStatus("Voice couldn't connect to someone. Reconnect or try switching networks.", true);
         return;
       }
       setRoomStatus("Voice connection interrupted. Reconnecting…");
@@ -268,7 +270,7 @@ async function init() {
       }
     } catch (error) {
       console.warn("Voice signal failed.", error);
-      setRoomStatus("Voice couldn't connect. Try leaving and joining again, or switch networks.");
+      setRoomStatus("Voice couldn't connect. Reconnect or try switching networks.", true);
     }
   }
 
@@ -303,7 +305,7 @@ async function init() {
       return true;
     } catch (error) {
       console.error("Could not update room presence.", error);
-      setRoomStatus("Connection interrupted. Your room status may not be up to date.");
+      setRoomStatus("Connection interrupted. Your room status may not be up to date.", true);
       return false;
     }
   }
@@ -485,14 +487,16 @@ async function init() {
     }
   }
 
-  function setRoomStatus(text) {
-    if (ui) ui.status.textContent = text;
+  function setRoomStatus(text, canReconnect = false) {
+    if (!ui) return;
+    ui.status.textContent = text;
+    ui.retry.hidden = !canReconnect;
   }
 
-  function startSession() {
+  async function startSession() {
     unlockAudio();
     const root = node("div", "room-live");
-    const roomStatus = node("p", "room-connection", "Connecting to the room…");
+    const roomStatus = node("p", "room-connection", "Preparing your voice connection…");
     roomStatus.setAttribute("role", "status");
     const audioButton = node("button", "button button-dark button-small", "Enable audio");
     audioButton.type = "button";
@@ -502,6 +506,14 @@ async function init() {
     checkButton.addEventListener("click", async () => {
       checkButton.disabled = true;
       try { await checkAudio(); } finally { checkButton.disabled = false; }
+    });
+    const retryButton = node("button", "button button-dark button-small", "Reconnect voice");
+    retryButton.type = "button";
+    retryButton.hidden = true;
+    retryButton.addEventListener("click", async () => {
+      retryButton.disabled = true;
+      cleanup();
+      await startSession();
     });
     const stageTitle = node("h2", "room-section-title", "On stage");
     const stageGrid = node("div", "room-people");
@@ -518,11 +530,35 @@ async function init() {
     const leave = node("button", "button button-dark", "Leave");
     leave.type = "button";
     leave.addEventListener("click", () => { cleanup(); window.location.href = "community.html#rooms"; });
-    controls.append(audioButton, checkButton, mic, handButton, leave);
+    controls.append(audioButton, checkButton, retryButton, mic, handButton, leave);
     if (isHost) controls.append(endButton());
     root.append(roomStatus, stageTitle, stageGrid, audienceTitle, audienceGrid, controls, node("p", "room-note", "Voice is peer to peer, so rooms work best with a small crowd. Be respectful and keep it about the poll."));
-    ui = { root, stageGrid, audienceGrid, audienceTitle, mic, hand: handButton, status: roomStatus };
+    ui = { root, stageGrid, audienceGrid, audienceTitle, mic, hand: handButton, status: roomStatus, retry: retryButton };
     body.replaceChildren(root);
+
+    try {
+      const response = await fetch("/.netlify/functions/turn", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${session.session.access_token}` }
+      });
+      if (!response.ok) {
+        const result = await response.json().catch(() => ({}));
+        if (result.error === "voice_relay_not_configured") {
+          setRoomStatus("Voice relay isn't configured yet. Trying a direct connection; some networks may block it.");
+        } else {
+          throw new Error(result.error || `Voice relay request failed (${response.status}).`);
+        }
+      } else {
+        const result = await response.json();
+        if (!Array.isArray(result.iceServers) || result.iceServers.length === 0) {
+          throw new Error("The voice relay returned no connection servers.");
+        }
+        iceServers = [...STUN_SERVERS, ...result.iceServers];
+      }
+    } catch (error) {
+      console.warn("Could not load relay credentials; trying a direct voice connection.", error);
+      setRoomStatus("Couldn't reach the voice relay. Trying a direct connection; some networks may block it.");
+    }
 
     channel = backend.channel(`trgga-room-${room.id}`, { config: { broadcast: { self: false }, presence: { key: me.id } } });
     channel.on("broadcast", { event: "sig" }, ({ payload }) => onSignal(payload));
@@ -538,12 +574,17 @@ async function init() {
         const announced = await announce();
         if (channel !== activeChannel) return;
         startMeter();
-        if (announced) setRoomStatus("Room joined · Voice connects as people join");
+        if (announced) setRoomStatus(iceServers.length > STUN_SERVERS.length
+          ? "Room joined · Secure voice relay ready"
+          : "Room joined · Direct voice only; some networks may block the connection");
       } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
-        setRoomStatus("Connection interrupted. Reconnecting…");
+        setRoomStatus("Connection interrupted. Reconnecting…", true);
       }
     });
-    window.addEventListener("pagehide", cleanup);
+    if (!cleanupRegistered) {
+      window.addEventListener("pagehide", cleanup);
+      cleanupRegistered = true;
+    }
   }
 }
 
